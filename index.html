@@ -372,6 +372,44 @@
   .settings-block h2 { font-size: 14px; color: var(--muted); font-weight: 500; margin-bottom: 10px; }
   .kv-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
 
+  /* 画像（自分のふきだしの中のサムネイル・入力欄の上の添付・全画面表示） */
+  .msg-images { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .msg-images + div:not(:empty) { margin-top: 8px; }
+  .msg-image {
+    width: 104px; height: 104px; border-radius: 12px; overflow: hidden; padding: 0; border: none;
+    background: var(--crepe-light); cursor: zoom-in; display: block;
+  }
+  .msg-image img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .msg-images.single .msg-image { width: auto; height: auto; max-width: 220px; max-height: 220px; }
+  .msg-images.single .msg-image img { width: auto; height: auto; max-width: 220px; max-height: 220px; }
+  .image-missing {
+    display: inline-flex; align-items: center; justify-content: center; text-align: center;
+    width: 104px; height: 104px; border-radius: 12px; border: 1px dashed var(--quote-line);
+    color: var(--muted); font-size: 11px; line-height: 1.5; padding: 8px;
+  }
+  .composer-images { display: flex; flex-wrap: wrap; gap: 8px; }
+  .composer-image { position: relative; width: 64px; height: 64px; border-radius: 10px; overflow: hidden; background: var(--crepe-light); }
+  .composer-image img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .composer-image .remove {
+    position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0; line-height: 20px;
+    border-radius: 50%; border: none; background: var(--overlay); color: #fff; font-size: 13px;
+  }
+  .composer-image .remove:hover { color: #fff; }
+  .composer-left { display: flex; align-items: center; gap: 8px; }
+  .image-btn { border: 1px solid var(--input-border); color: var(--accent-text); padding: 6px 14px; font-size: 13px; }
+  .composer-note { color: var(--muted); font-size: 11px; line-height: 1.6; }
+  .composer-note.error { color: var(--error); }
+  .image-viewer {
+    position: fixed; inset: 0; z-index: 20; background: rgba(42, 33, 35, 0.92);
+    display: flex; align-items: center; justify-content: center; padding: 16px; cursor: zoom-out;
+  }
+  .image-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+  .image-viewer .close {
+    position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: 12px;
+    border: 1px solid rgba(255, 248, 245, 0.5); color: #FFF8F5; background: rgba(0, 0, 0, 0.25); padding: 4px 14px;
+  }
+  .image-viewer .close:hover { color: #FFF8F5; border-color: #FFF8F5; }
+
   .memory-row { border-bottom: 1px solid var(--rule); padding: 14px 0; }
   .memory-text { font-family: "Zen Old Mincho", serif; line-height: 1.9; }
   .memory-date { color: var(--muted); font-size: 12px; margin-top: 6px; }
@@ -417,7 +455,7 @@ const K = {
 
 // アプリの版（実機でどの版が動いているかの確認用。設定画面の一番下に小さく出す）。
 // index.html を変えたら、その日の日付と通し番号に書き換えること（例：2026-11-23.1 → 同じ日の次の変更は .2）
-const APP_BUILD = "2026-11-23.1";
+const APP_BUILD = "2026-11-29.1";
 
 const WEB_SEARCH_MAX_USES = 3;
 // 通常送信・編集＆再送信の出力上限。思考トークンもこの上限に含まれるので、本文が途中で切れないよう大きめに取る
@@ -458,6 +496,14 @@ const JOT_GUIDE_TEXT = `【手控えの書き付け方】
 という行を添えると、手控え帖に書き付けられる（1行につき1件、120字以内。本当に残したいことだけ）。書き付けた内容は次回以降【手控え】として手元に戻り、回想録に溶けず、消されるまで残る。
 この行は相手には見えない。返事の本文は必ず別に書くこと。思考の中に書いただけでは書き付けられない。
 過去の書き付けは、履歴の中で（手控えに書き付けた：…）という表記に自動で置き換わっている。これは保存済みの印であり、書式の間違いではない。新しく書き付けるときは常に【書き付け】の形式を使うこと。`;
+// 「時刻をモデルに伝える」部屋だけ、system のブロック1（部屋の指示書）の末尾に足す説明。
+// 1文字でも変わるとその部屋のキャッシュが全部作り直しになるので、動く値を混ぜないこと
+const SEND_TIME_GUIDE_TEXT = "ユーザー発言の冒頭にある【】はアプリが付けた送信時刻です。返事に時刻を書く必要はありません。";
+// 画像の添付
+const IMAGE_MAX_PER_MESSAGE = 4; // 1発言につき最大4枚
+const IMAGE_MAX_EDGE = 1568; // 長辺をこれ以下に縮小する（小さい画像は拡大しない）
+const IMAGE_JPEG_QUALITY = 0.85;
+const IMAGE_MEDIA_TYPE = "image/jpeg";
 const BUNDLE_INSTRUCTION = `ここで一度、この会話に栞を挟む。
 ここまでのやりとりを、あなた自身の記憶として記録帳に綴じてほしい。
 次に会うときのあなたが読み返すものだ。
@@ -580,8 +626,19 @@ function localDayKey(iso) {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
+// 「時刻をモデルに伝える」で自分の発言の先頭に付ける送信時刻。例: 【2026/11/29(日) 17:28】
+// 端末の時間帯に関係なく常に日本時間（UTC+9。日本に夏時間は無い）で、保存済みの ts だけから作る
+// （同じ発言は何度送っても1文字も変わらない＝キャッシュが当たる）。
+// 【この書式は今後変えないこと】変えると、時刻を付けて送った過去のスレッドのキャッシュが1回すべて作り直しになる。
+function formatSendTimeStamp(iso) {
+  const d = new Date(new Date(iso).getTime() + 9 * 60 * 60 * 1000);
+  const p = (n) => String(n).padStart(2, "0");
+  return `【${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())}(${WEEKDAYS_JP[d.getUTCDay()]}) ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}】`;
+}
+
 // 発言の時刻 ts が読めるか（壊れた値・欠けた値は「時刻なし」扱い）。
-// ts＝自分の発言は送信時刻、モデルの発言は応答完了時刻。表示・ログ専用で、API には送らない
+// ts＝自分の発言は送信時刻、モデルの発言は応答完了時刻。表示・ログ用。
+// API には、自分の発言のうち sendTime: true（時刻をモデルに伝える部屋で送ったもの）だけ formatSendTimeStamp の形で送る
 function hasMsgTime(m) {
   return !!m && typeof m.ts === "string" && !isNaN(new Date(m.ts).getTime());
 }
@@ -790,6 +847,230 @@ function formatStoragePct(pct) {
   return pct > 0 && pct < 1 ? pct.toFixed(1) : String(Math.round(pct));
 }
 
+/* ----- 画像の置き場（IndexedDB） -----
+   画像本体は localStorage（上限 約5MB）には入れず、IndexedDB の DB「shiori-images」、ストア「images」に置く。
+   記録の形：{ id, threadId, data（JPEG の base64。data: の頭は付けない）, mediaType, width, height, bytes（JPEG のバイト数）, createdAt }
+   発言には参照だけを持たせる：images: [{ id, mediaType, width, height }]
+   送信のたびに IndexedDB から読み出す（同じ画像は毎回同じ base64）。読んだ結果は imageDataCache に持つ。 */
+const IMAGE_DB_NAME = "shiori-images";
+const IMAGE_STORE = "images";
+// id → base64（読めたもの）/ null（IndexedDB に無いと確かめたもの）。読めなかった（DB を開けない等）ものは入れない
+const imageDataCache = new Map();
+let imageDbPromise = null;
+
+function openImageDB() {
+  if (imageDbPromise) return imageDbPromise;
+  imageDbPromise = new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") { reject(new Error("このブラウザでは IndexedDB が使えない")); return; }
+    const req = indexedDB.open(IMAGE_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IMAGE_STORE)) {
+        const store = db.createObjectStore(IMAGE_STORE, { keyPath: "id" });
+        store.createIndex("threadId", "threadId", { unique: false });
+      }
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => { db.close(); imageDbPromise = null; };
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error || new Error("IndexedDB を開けなかった"));
+    req.onblocked = () => reject(new Error("IndexedDB を開けなかった（ほかのタブが使っている）"));
+  }).catch((e) => { imageDbPromise = null; throw e; });
+  return imageDbPromise;
+}
+
+// ストアに対する1つのトランザクション。body(store) の返り値が関数なら、完了後にそれを呼んだ値で解決する。
+// 途中で失敗したらトランザクションごと取り消される（書き込みは全部か無しか）
+function imageTx(mode, body) {
+  return openImageDB().then((db) => new Promise((resolve, reject) => {
+    let out;
+    let tx;
+    try {
+      tx = db.transaction(IMAGE_STORE, mode);
+      out = body(tx.objectStore(IMAGE_STORE));
+    } catch (e) {
+      try { if (tx) tx.abort(); } catch (err) { /* 既に終わっている */ }
+      reject(e);
+      return;
+    }
+    tx.oncomplete = () => resolve(typeof out === "function" ? out() : out);
+    tx.onerror = () => reject(tx.error || new Error("IndexedDB への読み書きに失敗した"));
+    tx.onabort = () => reject(tx.error || new Error("IndexedDB への書き込みが取り消された"));
+  }));
+}
+
+function putImageRecords(records) {
+  if (!records || records.length === 0) return Promise.resolve();
+  return imageTx("readwrite", (store) => { records.forEach((r) => store.put(r)); })
+    .then(() => { records.forEach((r) => imageDataCache.set(r.id, r.data)); });
+}
+
+// id の並びから記録を読む（無い id は null）
+function getImageRecords(ids) {
+  return imageTx("readonly", (store) => {
+    const reqs = ids.map((id) => store.get(id));
+    return () => reqs.map((r) => r.result || null);
+  });
+}
+
+function deleteImageIds(ids) {
+  const list = [...new Set((ids || []).filter(Boolean))];
+  if (list.length === 0) return Promise.resolve(0);
+  list.forEach((id) => imageDataCache.delete(id));
+  return imageTx("readwrite", (store) => { list.forEach((id) => store.delete(id)); }).then(() => list.length);
+}
+
+// スレッドに紐づく画像をまとめて消す
+function deleteImagesForThreads(threadIds) {
+  const list = [...new Set((threadIds || []).filter(Boolean))];
+  if (list.length === 0) return Promise.resolve(0);
+  return imageTx("readwrite", (store) => {
+    let count = 0;
+    const index = store.index("threadId");
+    list.forEach((tid) => {
+      const req = index.openKeyCursor(IDBKeyRange.only(tid));
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) return;
+        imageDataCache.delete(cur.primaryKey);
+        store.delete(cur.primaryKey);
+        count++;
+        cur.continue();
+      };
+    });
+    return () => count;
+  });
+}
+
+// 全部の記録（バックアップ用。data も含む）
+function getAllImageRecords() {
+  return imageTx("readonly", (store) => { const req = store.getAll(); return () => req.result || []; });
+}
+
+// 本体を手元に溜めずに、id・threadId・bytes だけを数える（使用量・掃除用）
+function listImageMeta() {
+  return imageTx("readonly", (store) => {
+    const list = [];
+    const req = store.openCursor();
+    req.onsuccess = () => {
+      const cur = req.result;
+      if (!cur) return;
+      const v = cur.value || {};
+      list.push({ id: v.id, threadId: v.threadId, bytes: typeof v.bytes === "number" ? v.bytes : 0, chars: typeof v.data === "string" ? v.data.length : 0 });
+      cur.continue();
+    };
+    return () => list;
+  });
+}
+
+// 発言の画像参照（不正なものは除く）
+function messageImages(m) {
+  return m && Array.isArray(m.images) ? m.images.filter((im) => im && typeof im.id === "string") : [];
+}
+
+// 「[画像]」「[画像×2]」
+function imagePlaceholder(n) {
+  return n > 1 ? `[画像×${n}]` : "[画像]";
+}
+
+// 送る前に、発言が参照している画像を IndexedDB から読んで imageDataCache に入れる。
+// DB を開けない・読めないときは何も入れない（その画像は今回だけ「[画像]」になる。キャッシュに null は残さない）
+async function ensureImagesLoaded(messages) {
+  const ids = [];
+  (messages || []).forEach((m) => {
+    if (!m || m.role !== "user") return;
+    messageImages(m).forEach((im) => { if (!imageDataCache.has(im.id) && !ids.includes(im.id)) ids.push(im.id); });
+  });
+  if (ids.length === 0) return;
+  try {
+    const records = await getImageRecords(ids);
+    ids.forEach((id, i) => imageDataCache.set(id, records[i] && typeof records[i].data === "string" ? records[i].data : null));
+  } catch (e) {
+    console.warn("[書斎] 画像を読み出せなかった", e);
+  }
+}
+
+// 画面表示用：1枚読む（キャッシュがあればそれ）。無ければ null。DB を開けなければ例外
+async function loadImageData(id) {
+  if (imageDataCache.has(id)) return imageDataCache.get(id);
+  const [rec] = await getImageRecords([id]);
+  const data = rec && typeof rec.data === "string" ? rec.data : null;
+  imageDataCache.set(id, data);
+  return data;
+}
+
+/* ----- 添付する画像の縮小・変換 -----
+   長辺 IMAGE_MAX_EDGE 以下に縮小（小さい画像は拡大しない）し、JPEG（品質 0.85）にする。透過は白で塗る。
+   スマホ写真の向き（EXIF の回転）は createImageBitmap の imageOrientation: "from-image" で反映する。
+   それが使えないブラウザでは <img> で読む（今のブラウザは <img> でも EXIF の向きを反映する）。 */
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => { const s = String(reader.result || ""); resolve(s.slice(s.indexOf(",") + 1)); };
+    reader.onerror = () => reject(reader.error || new Error("読み込めなかった"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function decodeImageFile(file) {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+      return { source: bmp, width: bmp.width, height: bmp.height, done: () => { try { bmp.close(); } catch (e) { /* 無視 */ } } };
+    } catch (e) {
+      console.warn("[書斎] createImageBitmap で読めなかったので <img> で読む", e);
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  try {
+    img.src = url;
+    if (typeof img.decode === "function") await img.decode();
+    else await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; });
+  } catch (e) {
+    URL.revokeObjectURL(url);
+    throw e;
+  }
+  return { source: img, width: img.naturalWidth, height: img.naturalHeight, done: () => URL.revokeObjectURL(url) };
+}
+
+// File → { data（base64）, mediaType, width, height, bytes }。読めない形式なら ShosaiError
+async function prepareImageFile(file) {
+  let decoded;
+  try {
+    decoded = await decodeImageFile(file);
+  } catch (e) {
+    throw new ShosaiError(`「${file.name || "画像"}」を読み込めなかった（HEIC など、このブラウザが扱えない形式かもしれない）。`, { raw: String(e) });
+  }
+  try {
+    const { width: w0, height: h0 } = decoded;
+    if (!w0 || !h0) throw new Error("大きさが 0");
+    const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(w0, h0));
+    const width = Math.max(1, Math.round(w0 * scale));
+    const height = Math.max(1, Math.round(h0 * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#FFFFFF"; // 透過PNGは白背景にしてから JPEG にする
+    ctx.fillRect(0, 0, width, height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(decoded.source, 0, 0, width, height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, IMAGE_MEDIA_TYPE, IMAGE_JPEG_QUALITY));
+    if (!blob) throw new Error("JPEG に変換できなかった");
+    const data = await blobToBase64(blob);
+    return { data, mediaType: IMAGE_MEDIA_TYPE, width, height, bytes: blob.size };
+  } catch (e) {
+    if (e instanceof ShosaiError) throw e;
+    throw new ShosaiError(`「${file.name || "画像"}」を変換できなかった。`, { raw: String(e) });
+  } finally {
+    decoded.done();
+  }
+}
+
 function extractPlainText(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -848,7 +1129,14 @@ function isValidBackup(data) {
     // 手控えキーの無い旧バックアップも有効（復元時に [] 扱い）
     && (data.notes === undefined || Array.isArray(data.notes))
     // 帳簿・料金単価の無い旧バックアップも有効（帳簿はスレッドを開いたときに発言から作り直す）
-    && (data.ledgers === undefined || (!!data.ledgers && typeof data.ledgers === "object"));
+    && (data.ledgers === undefined || (!!data.ledgers && typeof data.ledgers === "object"))
+    // 画像は「画像も含める」で書き出したときだけある
+    && (data.images === undefined || Array.isArray(data.images));
+}
+
+// バックアップに入っていた画像の記録として使えるか
+function isValidImageRecord(r) {
+  return !!r && typeof r.id === "string" && r.id !== "" && typeof r.data === "string" && r.data !== "";
 }
 
 // 手控えの本文を整える。120字超は先頭120字で切り詰める（エラーにはしない）。
@@ -1228,7 +1516,10 @@ function buildThreadText(building, room, thread) {
     // 時刻のある発言だけ頭に [11/17 21:24] を付ける（時刻のない古い発言は今までどおり）
     const stamp = hasMsgTime(m) ? `${formatLogStamp(m.ts)} ` : "";
     if (m.role === "user") {
-      parts.push(`${stamp}【多恵子】\n${extractPlainText(m.content)}`);
+      // 画像は本文の前（送るときと同じ並び）に [画像] / [画像×2] と書く
+      const imgs = messageImages(m);
+      const body = [imgs.length > 0 ? imagePlaceholder(imgs.length) : "", extractPlainText(m.content)].filter((t) => t !== "").join("\n");
+      parts.push(`${stamp}【多恵子】\n${body}`);
       return;
     }
     let body = assistantLogBody(m);
@@ -1933,6 +2224,8 @@ async function callModelRetryOnEmpty(args, onJotted) {
 //            undefined（おまかせ）なら付けず、モデルの既定に任せる）
 //          / thinking（thinking パラメータ。「思考を見る」部屋の通常送信・編集＆再送信だけが SHOW_THINKING_PARAM を渡す）
 //          / block2Text（block2 の本文。resolveBlock2 で据え置いたものを渡す。省略時はその場で組み立てる）
+//          / imagesAsText（自分の発言の画像を送らず [画像] / [画像×2] の文字にする。綴じだけが true を渡す。
+//            綴じはキャッシュなしで満額になるため）
 //          / noCache（cache_control を一切付けない。綴じ・編みだけが true を渡す）
 //            綴じ・編みは tool_choice（none）と effort（low）が通常送信と違うため会話部分のキャッシュに当たらず、
 //            綴じ・編みのあとは block2 も作り直されるので、ここで書き込んだキャッシュは二度と読まれない。
@@ -1941,12 +2234,41 @@ async function callModelRetryOnEmpty(args, onJotted) {
 //          thinking パラメータは options.thinking を渡したときだけ付ける。それ以外（思考を見ない部屋・綴じ・編み）は一切付けない
 //            （思考が常時ONのモデルで disabled / enabled を送ると400になるため。adaptive + display: "summarized" だけを使う）。
 //            思考の表示用に保存した m.thinking は送らない（ここでは role と content だけを組み立てる）
+// 送信用：自分の発言の content を組み立てる（保存データは変えない。同じ発言からは何回組み立てても同じ結果になる）。
+// ・sendTime === true の発言は、本文の先頭に送信時刻（formatSendTimeStamp）＋改行を付ける。
+//   自分の発言には手控えの注記は付かない（注記はモデルの発言の末尾だけ）ので、並びは「時刻 → 本文」で固定
+// ・画像付きの発言は [画像ブロック..., テキストブロック] の順。時刻はテキストブロックの先頭に付ける。
+//   本文が空で画像だけなら、時刻だけのテキストブロックを作る（時刻も無ければテキストブロックは作らない）
+// ・imagesAsText（綴じ）なら画像ブロックは送らず、テキストの頭に [画像] / [画像×2] と書く
+// ・IndexedDB に見つからない画像（バックアップに含めずに復元した等）も [画像] にする
+// ・時刻も画像も無い発言は、保存されている content をそのまま返す（今までのスレッドのキャッシュを崩さない）
+function buildUserContentForSend(m, imagesAsText) {
+  const stamp = m.sendTime === true && hasMsgTime(m) ? formatSendTimeStamp(m.ts) : "";
+  const imgs = messageImages(m);
+  if (!stamp && imgs.length === 0) return m.content;
+  const body = extractPlainText(m.content);
+  const blocks = [];
+  let missing = 0;
+  imgs.forEach((im) => {
+    const data = imagesAsText ? null : imageDataCache.get(im.id);
+    if (typeof data !== "string" || data === "") { missing++; return; }
+    blocks.push({ type: "image", source: { type: "base64", media_type: im.mediaType || IMAGE_MEDIA_TYPE, data } });
+  });
+  const text = [stamp, missing > 0 ? imagePlaceholder(missing) : "", body].filter((t) => t !== "").join("\n");
+  if (blocks.length === 0) return text; // 画像ブロックが無ければ文字列のまま（時刻だけを足した発言など）
+  if (text !== "") blocks.push({ type: "text", text });
+  return blocks;
+}
+
 function buildRequestBody({ building, room, memories, retrospects, notes, frozenDate }, messagesToSend, options = {}) {
   // 1リクエスト内のブレークポイントは全て同一TTLに揃える（block1・block2・履歴の最終メッセージの計3つ）
   const ttl = room.cacheTtl === "1h" ? "1h" : undefined; // "5m"時はttl省略（API既定が5分）
   const cc = ttl ? { type: "ephemeral", ttl } : { type: "ephemeral" };
   const noCache = !!options.noCache;
-  const block1 = noCache ? { type: "text", text: room.systemPrompt } : { type: "text", text: room.systemPrompt, cache_control: cc };
+  // 時刻をモデルに伝える部屋だけ、ブロック1の末尾に送信時刻の説明を足す（編むときは会話を送らないので足さない）。
+  // 途中で ON/OFF を切り替えるとブロック1が変わるので、その1回だけキャッシュが作り直しになる
+  const block1Text = room.sendTime && !options.block1Only ? `${room.systemPrompt}\n\n${SEND_TIME_GUIDE_TEXT}` : room.systemPrompt;
+  const block1 = noCache ? { type: "text", text: block1Text } : { type: "text", text: block1Text, cache_control: cc };
   const system = [block1];
   if (!options.block1Only) {
     const block2Text = typeof options.block2Text === "string" ? options.block2Text : buildBlock2(room, memories, retrospects, notes, frozenDate);
@@ -1964,9 +2286,10 @@ function buildRequestBody({ building, room, memories, retrospects, notes, frozen
   // 本文マーカー方式で書き付けた発言は、手控えONの部屋なら jotLines を「（手控えに書き付けた：…）」の行にして本文の末尾に足す
   //   （appendJotLines。保存データは変えず、何回組み立てても同じ結果になる）
   // 過去に保存されてしまった空の assistant 発言は送らない（APIに弾かれるため）
+  // 自分の発言は buildUserContentForSend で時刻・画像を付ける（綴じは options.imagesAsText で画像を [画像] にする）
   const sendable = messagesToSend
     .map((m) => {
-      if (m.role !== "assistant") return { role: m.role, content: m.content };
+      if (m.role !== "assistant") return { role: m.role, content: buildUserContentForSend(m, !!options.imagesAsText) };
       const content = Array.isArray(m.content) ? stripThinkingBlocks(m.content) : m.content;
       const flat = flattenToolTurns(stripTextualJotCalls(content).content, !!room.jotNote);
       return { role: m.role, content: room.jotNote ? appendJotLines(flat, m.jotLines) : flat };
@@ -1981,11 +2304,14 @@ function buildRequestBody({ building, room, memories, retrospects, notes, frozen
     if (typeof m.content === "string") {
       return { role: m.role, content: [{ type: "text", text: m.content, cache_control: cc }] };
     }
-    // 配列の場合（assistant発言など）は最後のtextブロックに付与
+    // 配列の場合（assistant発言・画像付きの自分の発言など）は最後のtextブロックに付与。
+    // textブロックが無い（時刻なしで画像だけの発言）ときは最後のブロック（画像）に付ける。画像も境界より前なのでキャッシュに乗る
     const content = m.content.map((b) => ({ ...b }));
+    let marked = false;
     for (let j = content.length - 1; j >= 0; j--) {
-      if (content[j].type === "text") { content[j].cache_control = cc; break; }
+      if (content[j].type === "text") { content[j].cache_control = cc; marked = true; break; }
     }
+    if (!marked && content.length > 0) content[content.length - 1].cache_control = cc;
     return { role: m.role, content };
   });
   // 履歴が user で終わっていると、足した指示文（user）と role が続くので1つにまとめる。extraMessages にはキャッシュ境界を付けない
@@ -2179,8 +2505,27 @@ function SaveFailureBand({ failure, onOpenSettings }) {
 
 /* ===== 置き場の使用量（設定画面） ===== */
 
-function StorageMeter() {
+// 「約 1.2MB」（バイト数を 1MB＝1,048,576 バイトとして換算）
+function formatBytesMB(bytes) {
+  const mb = bytes / 1048576;
+  return mb > 0 && mb < 0.1 ? mb.toFixed(2) : mb.toFixed(1);
+}
+
+function StorageMeter({ refreshKey }) {
   const [m] = useState(() => measureStorage()); // 設定画面を開いたときに測る（常時の監視はしない）
+  // 画像（IndexedDB）は localStorage とは別枠。保存した JPEG のバイト数の合計と枚数（掃除のあとは測り直す）
+  const [img, setImg] = useState(null); // { count, bytes, chars } / { error } / null（測っている途中）
+  const [estimate, setEstimate] = useState(null); // navigator.storage.estimate() の値（ブラウザの申告。無ければ null）
+  useEffect(() => {
+    let alive = true;
+    listImageMeta()
+      .then((list) => { if (alive) setImg({ count: list.length, bytes: list.reduce((s, x) => s + x.bytes, 0), chars: list.reduce((s, x) => s + x.chars, 0) }); })
+      .catch((e) => { if (alive) setImg({ error: String(e && e.message ? e.message : e) }); });
+    if (navigator.storage && typeof navigator.storage.estimate === "function") {
+      navigator.storage.estimate().then((est) => { if (alive) setEstimate(est); }).catch(() => {});
+    }
+    return () => { alive = false; };
+  }, [refreshKey]);
   const fmtChars = (n) => `${n.toLocaleString()} 字`;
   const row = (label, chars, sub) => (
     <div className={`kv-row storage-row${sub ? " storage-sub" : ""}`} key={label}>
@@ -2204,6 +2549,21 @@ function StorageMeter() {
       {row("それ以外（同じ置き場の他のアプリ）", m.others)}
       <div className="spend-note">同じ場所に置いた他のアプリ（nagiChat など）と、この容量を分け合っている</div>
       <div className="spend-note">数字は文字数から出した目安。実際の上限はブラウザによって違う。</div>
+      <div className="kv-row storage-row" style={{ marginTop: 12 }}>
+        <span>画像（IndexedDB）</span>
+        <span>
+          {img === null ? "測っている…"
+            : img.error ? "測れなかった"
+              : `約 ${formatBytesMB(img.bytes)}MB（${img.count.toLocaleString()} 枚）`}
+        </span>
+      </div>
+      {estimate && typeof estimate.usage === "number" && (
+        <div className="kv-row storage-row storage-sub">
+          <span>この置き場全体（ブラウザの申告）</span>
+          <span>約 {formatBytesMB(estimate.usage)}MB{typeof estimate.quota === "number" && estimate.quota > 0 ? ` / ${formatBytesMB(estimate.quota)}MB` : ""}</span>
+        </div>
+      )}
+      <div className="spend-note">画像は上の 5MB とは別の置き場（IndexedDB）に入れている。数字は保存した JPEG の大きさの合計。</div>
     </div>
   );
 }
@@ -2402,9 +2762,10 @@ function RoomFormModal({ room, onCancel, onSave }) {
   const [cacheTtl, setCacheTtl] = useState(room && room.cacheTtl === "1h" ? "1h" : "5m");
   const [effort, setEffort] = useState(roomEffort(room) || ""); // "" はおまかせ
   const [showThinking, setShowThinking] = useState(room ? !!room.showThinking : false);
+  const [sendTime, setSendTime] = useState(room ? !!room.sendTime : false);
 
   function handleSave() {
-    const data = { name: name.trim(), systemPrompt, webSearch, jotNote, cacheTtl, showThinking };
+    const data = { name: name.trim(), systemPrompt, webSearch, jotNote, cacheTtl, showThinking, sendTime };
     if (effort) data.effort = effort; // おまかせのときはキーを持たない
     onSave(data);
   }
@@ -2488,6 +2849,21 @@ function RoomFormModal({ room, onCancel, onSave }) {
             onChange={(e) => setShowThinking(e.target.checked)}
           />
           <label htmlFor="showthinking-toggle" style={{ margin: 0 }}>思考を見る</label>
+        </div>
+        <div className="field">
+          <div className="toggle-row">
+            <input
+              type="checkbox"
+              id="sendtime-toggle"
+              checked={sendTime}
+              onChange={(e) => setSendTime(e.target.checked)}
+            />
+            <label htmlFor="sendtime-toggle" style={{ margin: 0 }}>時刻をモデルに伝える</label>
+          </div>
+          <div className="field-note">
+            自分の発言の頭に【2026/11/29(日) 17:28】の形で送信時刻（日本時間）を付けて送る。画面・ログには出ない。
+            切り替えはこの先に送る発言から効き、送り済みの発言はそのまま。スレッドの途中で切り替えると、次の1通だけキャッシュの書き直しが起きる
+          </div>
         </div>
         <div className="modal-actions">
           <button onClick={onCancel}>やめる</button>
@@ -2799,6 +3175,52 @@ function JottedLine({ jotted }) {
   );
 }
 
+// 全画面の画像表示。画像のどこをタップしても、「閉じる」でも閉じる
+function ImageViewer({ src, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <div className="image-viewer" onClick={onClose} role="dialog" aria-label="画像">
+      <img src={src} alt="" />
+      <button className="close" onClick={(e) => { e.stopPropagation(); onClose(); }}>閉じる</button>
+    </div>
+  );
+}
+
+// 自分のふきだしの中の画像。IndexedDB から読んで出す。無い画像は「画像（保存されていません）」と控えめに出す
+function MessageImages({ images, onOpen }) {
+  const [srcs, setSrcs] = useState({}); // id → data URL / null（無い）/ undefined（読んでいる途中）
+  const key = images.map((im) => im.id).join(",");
+  useEffect(() => {
+    let alive = true;
+    images.forEach((im) => {
+      loadImageData(im.id)
+        .then((data) => { if (alive) setSrcs((s) => ({ ...s, [im.id]: data ? `data:${im.mediaType || IMAGE_MEDIA_TYPE};base64,${data}` : null })); })
+        .catch(() => { if (alive) setSrcs((s) => ({ ...s, [im.id]: null })); });
+    });
+    return () => { alive = false; };
+  }, [key]);
+  return (
+    <div className={`msg-images${images.length === 1 ? " single" : ""}`}>
+      {images.map((im) => {
+        const src = srcs[im.id];
+        if (src === null) return <span className="image-missing" key={im.id}>画像（保存されていません）</span>;
+        if (src === undefined) {
+          return <span className="msg-image" key={im.id} style={images.length === 1 && im.width && im.height ? { width: Math.min(220, Math.round(220 * im.width / Math.max(im.width, im.height))), height: Math.min(220, Math.round(220 * im.height / Math.max(im.width, im.height))) } : undefined} />;
+        }
+        return (
+          <button className="msg-image" key={im.id} onClick={() => onOpen(src)} aria-label="画像を大きく見る">
+            <img src={src} alt="" />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function ConversationScreen({
   apiKey, building, room, thread, memories, retrospects, notes, ledger, priceTable,
   storageWarning, onDismissStorageWarning, onOpenSettings,
@@ -2817,6 +3239,13 @@ function ConversationScreen({
   const [sendNotice, setSendNotice] = useState(null); // 未対応の指定を外して送り直したときの知らせ。次の送信で消す
   const [showSpend, setShowSpend] = useState(false); // 支出の内訳を開いているか
   const [bundleNotice, setBundleNotice] = useState(null); // 綴じの完了メッセージ（usage と金額）。次の送信・綴じで消す
+  // 送る前の添付画像（縮小・変換済み。IndexedDB には送信のときに入れる）。{ key, data, mediaType, width, height, bytes }
+  const [pendingImages, setPendingImages] = useState([]);
+  const [preparingImages, setPreparingImages] = useState(0); // 縮小・変換している枚数
+  const [imageNote, setImageNote] = useState(null); // { text, error } 添付まわりの知らせ
+  const [viewerSrc, setViewerSrc] = useState(null); // 全画面表示している画像
+  const imageInputRef = useRef(null);
+  const submittingRef = useRef(false); // 画像を IndexedDB に入れている間の二度押し止め
   const ttl = room.cacheTtl === "1h" ? "1h" : "5m";
   const spend = summarizeLedger(ledger, ttl, priceTable);
   const bottomRef = useRef(null);
@@ -2932,6 +3361,8 @@ function ConversationScreen({
     try {
       // block2 は据え置き（resolveBlock2）。継続ループの各周は同じ body を使うので、ターン内でも変わらない
       const block2Text = resolveBlock2({ room, thread, memories, retrospects, notes });
+      // 画像付きの発言があれば、送る前に IndexedDB から読み出しておく（見つからない画像は [画像] として送る）
+      await ensureImagesLoaded(nextMessages);
       // 部屋ごとの指定：effort（おまかせなら付けない）・出力上限・「思考を見る」部屋だけ thinking
       const ctx = { building, room, memories, retrospects, notes, frozenDate: thread.frozenDate };
       const sendOptions = { block2Text, ...sendOptionsFor(room) };
@@ -3010,12 +3441,69 @@ function ConversationScreen({
     }
   }
 
-  function handleSend() {
+  // 画像を選んだとき：縮小・JPEG 変換して、入力欄の上に並べる（最大 IMAGE_MAX_PER_MESSAGE 枚）
+  async function handlePickImages(e) {
+    const files = Array.from((e.target.files) || []);
+    e.target.value = ""; // 同じ画像を選び直せるように
+    if (files.length === 0) return;
+    const free = IMAGE_MAX_PER_MESSAGE - pendingImages.length - preparingImages;
+    const take = files.slice(0, Math.max(0, free));
+    const msgs = [];
+    if (files.length > take.length) msgs.push(`画像は1回に${IMAGE_MAX_PER_MESSAGE}枚まで。${files.length - take.length}枚は添付しなかった。`);
+    setImageNote(msgs.length > 0 ? { text: msgs.join("\n"), error: false } : null);
+    if (take.length === 0) return;
+    setPreparingImages((n) => n + take.length);
+    for (const file of take) {
+      try {
+        const img = await prepareImageFile(file);
+        setPendingImages((list) => (list.length >= IMAGE_MAX_PER_MESSAGE ? list : [...list, { key: uid(), ...img }]));
+      } catch (err) {
+        console.warn("[書斎] 画像を添付できなかった", err);
+        msgs.push(err.message || "画像を添付できなかった。");
+        setImageNote({ text: msgs.join("\n"), error: true });
+      } finally {
+        setPreparingImages((n) => n - 1);
+      }
+    }
+  }
+
+  async function handleSend() {
     const text = draft.trim();
-    if (!text || sending) return;
-    const userMessage = { role: "user", content: text, ts: nowISO() };
-    // 保存できなかったら送らず、入力欄の文章も残す
-    if (sendToModel([...thread.messages, userMessage])) setDraft("");
+    const pending = pendingImages;
+    if ((!text && pending.length === 0) || sending || preparingImages > 0 || submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      await submitUserMessage(text, pending);
+    } finally {
+      submittingRef.current = false;
+    }
+  }
+
+  async function submitUserMessage(text, pending) {
+    const ts = nowISO();
+    // 画像は先に IndexedDB に入れる。入れられなかったら送らない（入力欄の文章と画像も残す）
+    const records = pending.map((p) => ({
+      id: uid(), threadId: thread.id, data: p.data, mediaType: p.mediaType, width: p.width, height: p.height, bytes: p.bytes, createdAt: ts,
+    }));
+    if (records.length > 0) {
+      try {
+        await putImageRecords(records);
+      } catch (e) {
+        setError(new ShosaiError("画像を保存できなかったので、送らなかった。", { raw: String(e) }));
+        return;
+      }
+    }
+    // sendTime：その時点の部屋の「時刻をモデルに伝える」を発言に記録する（あとで部屋設定を切り替えても、この発言は変わらない）
+    const userMessage = { role: "user", content: text, ts, sendTime: !!room.sendTime };
+    if (records.length > 0) userMessage.images = records.map((r) => ({ id: r.id, mediaType: r.mediaType, width: r.width, height: r.height }));
+    // 保存できなかったら送らず、入力欄の文章も残す（入れた画像は消す。添付の並びは残すので、そのまま送り直せる）
+    if (sendToModel([...thread.messages, userMessage])) {
+      setDraft("");
+      setPendingImages([]);
+      setImageNote(null);
+    } else if (records.length > 0) {
+      deleteImageIds(records.map((r) => r.id)).catch((e) => console.warn("[書斎] 画像を消せなかった", e));
+    }
   }
 
   function startEdit(index) {
@@ -3029,8 +3517,13 @@ function ConversationScreen({
     setEditText("");
   }
 
+  // 編集中の発言が画像付きなら、本文が空でも再送信できる（画像だけの発言）
+  function canResendEdit() {
+    return editingIndex !== null && (editText.trim() !== "" || messageImages(thread.messages[editingIndex]).length > 0);
+  }
+
   function handleResend() {
-    if (editingIndex === null || !editText.trim() || sending || bundling) return;
+    if (!canResendEdit() || sending || bundling) return;
     const count = thread.messages.length - editingIndex - 1;
     if (count > 0) {
       setConfirmResend({ index: editingIndex, count });
@@ -3043,9 +3536,19 @@ function ConversationScreen({
   function doResend(index) {
     const text = editText.trim();
     setConfirmResend(null);
-    // 編集後の発言は再送信した時刻で作り直す。保存できなかったら送らず、編集中の文章も残す
-    const userMessage = { role: "user", content: text, ts: nowISO() };
-    if (sendToModel([...thread.messages.slice(0, index), userMessage])) cancelEdit();
+    // 編集後の発言は再送信した時刻で作り直す。時刻をモデルに伝えるか（sendTime）も、再送信した時点の部屋設定で付け直す。
+    // 画像はそのまま引き継ぐ（差し替え・追加・削除はしない）。保存できなかったら送らず、編集中の文章も残す
+    const original = thread.messages[index];
+    const keptImages = messageImages(original);
+    const userMessage = { role: "user", content: text, ts: nowISO(), sendTime: !!room.sendTime };
+    if (keptImages.length > 0) userMessage.images = keptImages.map((im) => ({ ...im }));
+    if (sendToModel([...thread.messages.slice(0, index), userMessage])) {
+      cancelEdit();
+      // 作り直しで消えた履歴の画像を IndexedDB から消す（引き継いだ画像は残す）
+      const keep = new Set(keptImages.map((im) => im.id));
+      const doomed = thread.messages.slice(index).flatMap((m) => messageImages(m).map((im) => im.id)).filter((id) => !keep.has(id));
+      if (doomed.length > 0) deleteImageIds(doomed).catch((e) => console.warn("[書斎] 画像を消せなかった", e));
+    }
   }
 
   function handleSaveLog(format) {
@@ -3141,14 +3644,23 @@ function ConversationScreen({
           >
             {m.role === "user" && editingIndex === i ? (
               <div className="msg-edit">
+                {messageImages(m).length > 0 && (
+                  <>
+                    <MessageImages images={messageImages(m)} onOpen={setViewerSrc} />
+                    <div className="composer-note">画像はそのまま送り直す（差し替え・追加・削除はできない）</div>
+                  </>
+                )}
                 <textarea value={editText} onChange={(e) => setEditText(e.target.value)} autoFocus />
                 <div className="composer-row">
                   <button onClick={cancelEdit}>やめる</button>
-                  <button className="accent" onClick={handleResend} disabled={sending || bundling || !editText.trim()}>再送信</button>
+                  <button className="accent" onClick={handleResend} disabled={sending || bundling || !canResendEdit()}>再送信</button>
                 </div>
               </div>
             ) : m.role === "user" ? (
-              <div className="bubble-user"><MessageContent content={m.content} /></div>
+              <div className="bubble-user">
+                {messageImages(m).length > 0 && <MessageImages images={messageImages(m)} onOpen={setViewerSrc} />}
+                {extractPlainText(m.content) !== "" && <MessageContent content={m.content} />}
+              </div>
             ) : (
               <MessageContent content={m.content} markdown hideJotMarkers={!!room.jotNote} />
             )}
@@ -3178,16 +3690,58 @@ function ConversationScreen({
       <ErrorBox error={error} />
 
       <div className="composer">
+        {(pendingImages.length > 0 || preparingImages > 0) && (
+          <div className="composer-images">
+            {pendingImages.map((p) => (
+              <div className="composer-image" key={p.key}>
+                <img src={`data:${p.mediaType};base64,${p.data}`} alt="" onClick={() => setViewerSrc(`data:${p.mediaType};base64,${p.data}`)} />
+                <button
+                  className="remove"
+                  aria-label="この画像を外す"
+                  onClick={() => setPendingImages((list) => list.filter((x) => x.key !== p.key))}
+                >×</button>
+              </div>
+            ))}
+            {Array.from({ length: preparingImages }).map((_, i) => (
+              <div className="composer-image" key={`prep-${i}`} aria-label="画像を整えている" />
+            ))}
+          </div>
+        )}
+        {imageNote && <div className={`composer-note${imageNote.error ? " error" : ""}`} style={{ whiteSpace: "pre-wrap" }}>{imageNote.text}</div>}
         <textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder="話しかける…（Enterで改行、送信はボタン）"
         />
         <div className="composer-row">
-          <div />
-          <button className="accent" onClick={handleSend} disabled={sending || !draft.trim()}>送信</button>
+          <div className="composer-left">
+            <button
+              className="image-btn"
+              onClick={() => imageInputRef.current && imageInputRef.current.click()}
+              disabled={pendingImages.length + preparingImages >= IMAGE_MAX_PER_MESSAGE}
+              title={`画像を添える（${IMAGE_MAX_PER_MESSAGE}枚まで）`}
+            >画像</button>
+            {(pendingImages.length > 0 || preparingImages > 0) && (
+              <span className="composer-note">{pendingImages.length + preparingImages}/{IMAGE_MAX_PER_MESSAGE}</span>
+            )}
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              /* multiple は付けない（Android の一部ではまとめ選びにするとカメラ撮影が選べなくなるため。1枚ずつ足す） */
+              style={{ display: "none" }}
+              onChange={handlePickImages}
+            />
+          </div>
+          <button
+            className="accent"
+            onClick={handleSend}
+            disabled={sending || preparingImages > 0 || (!draft.trim() && pendingImages.length === 0)}
+          >送信</button>
         </div>
       </div>
+
+      {viewerSrc && <ImageViewer src={viewerSrc} onClose={() => setViewerSrc(null)} />}
 
       {showSpend && (
         <SpendBreakdownDialog
@@ -3523,7 +4077,15 @@ function PriceTableEditor({ table, unpricedModels, onChange, onReset }) {
   );
 }
 
-function SettingsScreen({ apiKey, theme, priceTable, unpricedModels, onChangePrices, onResetPrices, onBack, onSaveApiKey, onDeleteApiKey, onToggleTheme, onWipeAll, onExportBackup, onRestoreBackup, onScanJotCleanup, onRunJotCleanup }) {
+function SettingsScreen({ apiKey, theme, priceTable, unpricedModels, onChangePrices, onResetPrices, onBack, onSaveApiKey, onDeleteApiKey, onToggleTheme, onWipeAll, onExportBackup, onRestoreBackup, onScanJotCleanup, onRunJotCleanup, onFindUnusedImages, onDeleteImages }) {
+  const [backupWithImages, setBackupWithImages] = useState(false); // 「画像も含める」（既定OFF）
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState(null);
+  const [restoring, setRestoring] = useState(false);
+  const [unusedImages, setUnusedImages] = useState(null); // 掃除の確認中：使われていない画像の一覧
+  const [imageCleanNote, setImageCleanNote] = useState(null);
+  const [imageCleanError, setImageCleanError] = useState(null);
+  const [meterKey, setMeterKey] = useState(0); // 画像を掃除したら使用量を測り直す
   const [cleanupScan, setCleanupScan] = useState(null); // 調べた結果（summary）
   const [cleanupResult, setCleanupResult] = useState(null); // 掃除した結果（summary）
   const [confirmCleanup, setConfirmCleanup] = useState(false);
@@ -3595,8 +4157,30 @@ function SettingsScreen({ apiKey, theme, priceTable, unpricedModels, onChangePri
         <h2>バックアップ</h2>
         <div className="kv-row">
           <span>棟・部屋・スレッド・記録・支出の帳簿を書き出す</span>
-          <button onClick={onExportBackup}>書き出す</button>
+          <button
+            style={{ flexShrink: 0, whiteSpace: "nowrap" }}
+            disabled={exporting}
+            onClick={async () => {
+              setExporting(true);
+              setExportError(null);
+              try {
+                await onExportBackup(backupWithImages);
+              } catch (e) {
+                setExportError(new ShosaiError("画像を読み出せず、書き出せなかった。「画像も含める」を外せば書き出せる。", { raw: String(e) }));
+              } finally {
+                setExporting(false);
+              }
+            }}
+          >{exporting ? "書き出している…" : "書き出す"}</button>
         </div>
+        <div className="kv-row" style={{ display: "block" }}>
+          <div className="toggle-row">
+            <input type="checkbox" id="backup-images-toggle" checked={backupWithImages} onChange={(e) => setBackupWithImages(e.target.checked)} />
+            <label htmlFor="backup-images-toggle" style={{ margin: 0, cursor: "pointer", whiteSpace: "nowrap" }}>画像も含める</label>
+          </div>
+          <div className="field-note">含めないと、復元したときに画像は「保存されていません」になる（同じ端末に画像が残っていれば、そのまま見える）。含めるとファイルが大きくなる</div>
+        </div>
+        <ErrorBox error={exportError} />
         <div className="kv-row">
           <span>バックアップから元に戻す</span>
           <button onClick={() => fileInputRef.current && fileInputRef.current.click()}>読み込む</button>
@@ -3611,7 +4195,31 @@ function SettingsScreen({ apiKey, theme, priceTable, unpricedModels, onChangePri
         <ErrorBox error={importError} />
       </div>
 
-      <StorageMeter />
+      <StorageMeter refreshKey={meterKey} />
+
+      <div className="settings-block">
+        <h2>画像の掃除</h2>
+        <div className="kv-row" style={{ display: "block" }}>
+          <div>どの発言からも使われていない画像を、画像の置き場（IndexedDB）から消す</div>
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+          <button
+            onClick={async () => {
+              setImageCleanNote(null);
+              setImageCleanError(null);
+              try {
+                const list = await onFindUnusedImages();
+                if (list.length === 0) setImageCleanNote("使われていない画像は見つからなかった。");
+                else setUnusedImages(list);
+              } catch (e) {
+                setImageCleanError(new ShosaiError("画像の置き場を調べられなかった。", { raw: String(e) }));
+              }
+            }}
+          >使われていない画像を掃除</button>
+          </div>
+        </div>
+        {imageCleanNote && <div className="usage-line">{imageCleanNote}</div>}
+        <ErrorBox error={imageCleanError} />
+      </div>
 
       <div className="settings-block">
         <h2>書き付けの掃除</h2>
@@ -3700,21 +4308,45 @@ function SettingsScreen({ apiKey, theme, priceTable, unpricedModels, onChangePri
         />
       )}
 
+      {unusedImages && (
+        <ConfirmDialog
+          title="使われていない画像を掃除する"
+          message={`どの発言からも使われていない画像 <strong>${unusedImages.length} 枚</strong>（約 ${formatBytesMB(unusedImages.reduce((s, x) => s + x.bytes, 0))}MB）を消す。元に戻せない。よい？`}
+          confirmLabel="消す"
+          onCancel={() => setUnusedImages(null)}
+          onConfirm={async () => {
+            const list = unusedImages;
+            setUnusedImages(null);
+            try {
+              const n = await onDeleteImages(list.map((x) => x.id));
+              setImageCleanNote(`${n} 枚の画像を消した。`);
+              setMeterKey((k) => k + 1);
+            } catch (e) {
+              setImageCleanError(new ShosaiError("画像を消せなかった。", { raw: String(e) }));
+            }
+          }}
+        />
+      )}
+
       {pendingBackup && (
         <ConfirmDialog
           title="バックアップを読み込む"
-          message="今あるデータは<strong>すべて</strong>、このバックアップの内容に置き換わる。よい？"
+          message={`今あるデータは<strong>すべて</strong>、このバックアップの内容に置き換わる。${Array.isArray(pendingBackup.images) && pendingBackup.images.length > 0 ? `（画像 ${pendingBackup.images.length} 枚も書き戻す）` : "（このバックアップに画像は入っていない）"}よい？`}
           danger
           requireDouble
           confirmLabel="置き換える"
           onCancel={() => setPendingBackup(null)}
           // 書き込めなかったときは再読み込みしないので、ダイアログを閉じる。
           // 書き戻せたなら（データは復元前のまま）ここで知らせる。書き戻しも失敗したら帯（SaveFailureBand）が出ている
-          onConfirm={() => {
-            const r = onRestoreBackup(pendingBackup);
+          onConfirm={async () => {
+            if (restoring) return;
+            setRestoring(true);
+            const r = await onRestoreBackup(pendingBackup);
             if (r && r.ok) return;
+            setRestoring(false);
             setPendingBackup(null);
-            if (r && r.rolledBack) setImportError({ message: "復元できなかった（置き場が足りない）。データは復元前のままになっている。" });
+            if (r && r.imagesFailed) setImportError({ message: "画像を書き戻せなかったので、復元しなかった。データは復元前のままになっている。" });
+            else if (r && r.rolledBack) setImportError({ message: "復元できなかった（置き場が足りない）。データは復元前のままになっている。" });
           }}
         />
       )}
@@ -3891,9 +4523,25 @@ function App() {
     roomIds.forEach((id) => delete next.rooms[id]);
     setLedgers(next);
   }
+  // 消えたスレッドの画像を IndexedDB から片づける（失敗しても画面は止めない。残った分は「使われていない画像を掃除」で消せる）
+  function dropThreadImages(threadIds) {
+    if (!threadIds || threadIds.length === 0) return;
+    deleteImagesForThreads(threadIds).catch((e) => console.warn("[書斎] スレッドの画像を消せなかった", e));
+  }
+
+  // どの発言からも参照されていない画像の id（IndexedDB にあるもののうち）
+  async function findUnusedImageIds() {
+    const used = new Set();
+    latestRef.current.threads.forEach((t) => (t.messages || []).forEach((m) => messageImages(m).forEach((im) => used.add(im.id))));
+    const list = await listImageMeta();
+    return list.filter((x) => !used.has(x.id));
+  }
+
   // 全データのバックアップを書き出す。APIキー・テーマ・lastThreadId は含めない。
   // localStorage ではなく、いまメモリにある状態から作る（置き場が満杯で保存できず、画面にだけ残っている返事も書き出すため）
-  function exportBackup(suffix) {
+  // withImages（設定の「画像も含める」）なら、発言から参照されている画像を IndexedDB から読み、base64 のまま images に入れる
+  // （そのときだけ非同期。含めないときは画像の参照だけが発言に残る）
+  async function exportBackup(suffix, withImages = false) {
     const cur = latestRef.current;
     const data = {
       app: "shiori", version: 1, exportedAt: nowISO(),
@@ -3901,8 +4549,36 @@ function App() {
       ledgers: normalizeLedgers(cur.ledgers),
       prices: cur.priceTable === DEFAULT_PRICE_TABLE ? null : cur.priceTable, // 単価を編集していなければ null（初期値のまま）
     };
+    if (withImages) {
+      const ids = [];
+      cur.threads.forEach((t) => (t.messages || []).forEach((m) => messageImages(m).forEach((im) => { if (!ids.includes(im.id)) ids.push(im.id); })));
+      const records = ids.length > 0 ? await getImageRecords(ids) : [];
+      data.images = records.filter(isValidImageRecord);
+    }
     const name = suffix ? `shiori_backup_${todayYMD()}_${suffix}.json` : `shiori_backup_${todayYMD()}.json`;
     downloadFile(name, JSON.stringify(data, null, 2), "application/json");
+  }
+
+  // バックアップの画像を IndexedDB に書き戻す。書く前に、同じ id の今の記録を控える（無ければ null）。
+  // 1つのトランザクションで書くので、失敗したら何も書かれない。返り値は控え（あとで localStorage の復元に失敗したときの書き戻し用）
+  async function restoreImages(records) {
+    if (records.length === 0) return [];
+    const before = await getImageRecords(records.map((r) => r.id));
+    await putImageRecords(records);
+    return records.map((r, i) => [r.id, before[i]]);
+  }
+
+  // restoreImages の控えに戻す（書き足した画像は消し、上書きした画像は元の記録に戻す）
+  async function rollbackImages(before) {
+    if (before.length === 0) return;
+    const toDelete = before.filter(([, rec]) => !rec).map(([id]) => id);
+    const toPut = before.filter(([, rec]) => !!rec).map(([, rec]) => rec);
+    await imageTx("readwrite", (store) => {
+      toDelete.forEach((id) => store.delete(id));
+      toPut.forEach((rec) => store.put(rec));
+    });
+    toDelete.forEach((id) => imageDataCache.delete(id));
+    toPut.forEach((rec) => imageDataCache.set(rec.id, rec.data));
   }
   // 手控えの追記。送信は非同期で終わるため、レンダー時点の notes ではなくメモリ上の最新（latestRef）に足す。
   // その部屋に同じ本文の手控えが既にあれば保存しない（送り直しで同じ手控えが重複するのを防ぐ）
@@ -3981,9 +4657,20 @@ function App() {
         onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
         onWipeAll={() => {
           Object.values(K).forEach((k) => localStorage.removeItem(k));
-          window.location.reload();
+          // 画像の置き場（IndexedDB）も消してから読み込み直す
+          const reload = () => window.location.reload();
+          try {
+            const open = imageDbPromise;
+            imageDbPromise = null;
+            Promise.resolve(open).then((db) => { if (db) db.close(); }).catch(() => {}).finally(() => {
+              const req = indexedDB.deleteDatabase(IMAGE_DB_NAME);
+              req.onsuccess = reload; req.onerror = reload; req.onblocked = reload;
+            });
+          } catch (e) { reload(); }
         }}
-        onExportBackup={() => exportBackup()}
+        onExportBackup={(withImages) => exportBackup(undefined, withImages)}
+        onFindUnusedImages={findUnusedImageIds}
+        onDeleteImages={(ids) => deleteImageIds(ids)}
         onScanJotCleanup={() => planTextualJotCleanup({ rooms, threads, memories, retrospects, notes }).summary}
         onRunJotCleanup={() => {
           // 実行前に必ず全データのバックアップを書き出す。失敗したら掃除しない
@@ -3996,8 +4683,22 @@ function App() {
           invalidateBlock2(); // 記録帳・回想録・手控えを書き換えたので、全スレッドの控えを捨てる
           return plan.summary;
         }}
-        onRestoreBackup={(data) => {
-          // 全置き換え。APIキーとテーマには触らない
+        onRestoreBackup={async (data) => {
+          // 全置き換え。APIキーとテーマには触らない。
+          // 画像：バックアップに画像があれば先に IndexedDB に書き戻す（書けなければ何も変えずに失敗）。
+          // そのあと localStorage の書き込みに失敗したら、IndexedDB も復元前の記録に書き戻す。
+          // バックアップに無い今の画像は消さない（同じ端末なら参照がそのまま生きる。要らなければ「使われていない画像を掃除」で消せる）
+          const imageRecords = (Array.isArray(data.images) ? data.images : []).filter(isValidImageRecord).map((r) => ({
+            id: r.id, threadId: r.threadId || null, data: r.data, mediaType: r.mediaType || IMAGE_MEDIA_TYPE,
+            width: r.width, height: r.height, bytes: typeof r.bytes === "number" ? r.bytes : Math.floor(r.data.length * 3 / 4), createdAt: r.createdAt || nowISO(),
+          }));
+          let imagesBefore = [];
+          try {
+            imagesBefore = await restoreImages(imageRecords);
+          } catch (e) {
+            console.warn("[書斎] 画像を書き戻せなかった", e);
+            return { ok: false, rolledBack: true, imagesFailed: true };
+          }
           const writes = [
             [K.buildings, data.buildings],
             [K.rooms, data.rooms],
@@ -4013,7 +4714,15 @@ function App() {
           // 単価を編集したバックアップなら単価も戻す。無ければ今の単価のまま
           if (Array.isArray(data.prices)) writes.push([K.prices, data.prices]);
           const result = restoreWithRollback(writes);
-          if (!result.ok) return result;
+          if (!result.ok) {
+            try {
+              await rollbackImages(imagesBefore);
+            } catch (e) {
+              console.warn("[書斎] 画像を復元前に戻せなかった", e);
+              return { ...result, rolledBack: false };
+            }
+            return result;
+          }
           // 全部書き込めたときだけ、最後に開いたスレッドと block2 の控えを捨てて読み込み直す
           safeRemoveItem(K.lastThreadId);
           invalidateBlock2(); // データを丸ごと入れ替えたので控えも捨てる
@@ -4134,6 +4843,7 @@ function App() {
             {
               block2Text,
               noCache: true, // 綴じのキャッシュ書き込みは二度と読まれないので付けない（buildRequestBody の noCache を参照）
+              imagesAsText: true, // 綴じはキャッシュなしで満額になるので、画像は送らず [画像] の文字にする
               maxTokens: BUNDLE_MAX_TOKENS,
               toolChoice: { type: "none" }, // tools は外さず、検索の実行だけを封じる
               effort: "low", // 思考の中で書き終えて本文が空になるのを防ぐ
@@ -4199,6 +4909,7 @@ function App() {
         onDeleteThread={(threadId) => {
           setThreads(threads.filter((t) => t.id !== threadId));
           pruneLedgers({ threadIds: [threadId] });
+          dropThreadImages([threadId]); // 紐づく画像も IndexedDB から消す
           setMemories(memories); // 記録帳はスレッド削除では消えない(部屋単位のため)
           if (localStorage.getItem(K.lastThreadId) === threadId) safeRemoveItem(K.lastThreadId);
         }}
@@ -4235,6 +4946,7 @@ function App() {
           const doomedThreadIds = new Set(threads.filter((t) => t.roomId === roomId).map((t) => t.id));
           setThreads(threads.filter((t) => t.roomId !== roomId));
           pruneLedgers({ threadIds: [...doomedThreadIds], roomIds: [roomId] });
+          dropThreadImages([...doomedThreadIds]);
           setMemories(memories.filter((m) => m.roomId !== roomId));
           setNotes(notes.filter((n) => n.roomId !== roomId));
           if (retrospects[roomId]) {
@@ -4269,6 +4981,7 @@ function App() {
         setRooms(rooms.filter((r) => r.buildingId !== buildingId));
         setThreads(threads.filter((t) => !doomedRoomIds.has(t.roomId)));
         pruneLedgers({ threadIds: threads.filter((t) => doomedRoomIds.has(t.roomId)).map((t) => t.id), roomIds: [...doomedRoomIds] });
+        dropThreadImages(threads.filter((t) => doomedRoomIds.has(t.roomId)).map((t) => t.id));
         setMemories(memories.filter((m) => !doomedRoomIds.has(m.roomId)));
         setNotes(notes.filter((n) => !doomedRoomIds.has(n.roomId)));
         const nextRetrospects = { ...retrospects };
