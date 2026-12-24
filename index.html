@@ -455,7 +455,7 @@ const K = {
 
 // アプリの版（実機でどの版が動いているかの確認用。設定画面の一番下に小さく出す）。
 // index.html を変えたら、その日の日付と通し番号に書き換えること（例：2026-11-23.1 → 同じ日の次の変更は .2）
-const APP_BUILD = "2026-11-29.1";
+const APP_BUILD = "2026-12-24.1";
 
 const WEB_SEARCH_MAX_USES = 3;
 // 通常送信・編集＆再送信の出力上限。思考トークンもこの上限に含まれるので、本文が途中で切れないよう大きめに取る
@@ -476,7 +476,8 @@ const BUNDLE_MAX_TOKENS = 4096;
 const RETROSPECT_MAX_TOKENS = 4096;
 const CONTINUATION_MAX_ROUNDS = 8; // pause_turn・tool_use を継続する周回の上限（合算、最初の1回を含む）
 const TOOL_LOOP_MAX = 5; // うち tool_use（クライアントツール）で続きを生成させる回数の上限。超えたら打ち切ってエラー表示
-const JOT_NOTE_MAX_CHARS = 120;
+const JOT_NOTE_GUIDE_CHARS = 200; // モデルに伝える上限（案内文に入る）
+const JOT_NOTE_MAX_CHARS = 300; // 実際に切り落とす上限。モデルは字数を正確に数えられないので余裕を持たせる
 // 手控えは道具（jot_note）ではなく、返事の本文に添えた【書き付け】行で受け取る（本文マーカー方式。リクエストは常に1回）。
 // jot_note の名前は、古い履歴に残った tool_use の変換と、テキスト化された呼び出しの回収にだけ使う
 const JOT_TOOL_NAME = "jot_note";
@@ -493,7 +494,7 @@ const JOT_ANNOTATION_RE = /[（(]手控えに書き付けた[：:]([^）)\n]*)[�
 const JOT_GUIDE_TEXT = `【手控えの書き付け方】
 会話の中で「これは残しておきたい」と思った事実・約束・好み・出来事があれば、返事の本文を書き終えたあとに改行して
 【書き付け】残したい内容
-という行を添えると、手控え帖に書き付けられる（1行につき1件、120字以内。本当に残したいことだけ）。書き付けた内容は次回以降【手控え】として手元に戻り、回想録に溶けず、消されるまで残る。
+という行を添えると、手控え帖に書き付けられる（1行につき1件、${JOT_NOTE_GUIDE_CHARS}字以内。長くなっても途中で改行せず、1行で書く。短く済むことは短く。本当に残したいことだけ）。書き付けた内容は次回以降【手控え】として手元に戻り、回想録に溶けず、消されるまで残る。
 この行は相手には見えない。返事の本文は必ず別に書くこと。思考の中に書いただけでは書き付けられない。
 過去の書き付けは、履歴の中で（手控えに書き付けた：…）という表記に自動で置き換わっている。これは保存済みの印であり、書式の間違いではない。新しく書き付けるときは常に【書き付け】の形式を使うこと。`;
 // 「時刻をモデルに伝える」部屋だけ、system のブロック1（部屋の指示書）の末尾に足す説明。
@@ -1139,7 +1140,8 @@ function isValidImageRecord(r) {
   return !!r && typeof r.id === "string" && r.id !== "" && typeof r.data === "string" && r.data !== "";
 }
 
-// 手控えの本文を整える。120字超は先頭120字で切り詰める（エラーにはしない）。
+// 手控えの本文を整える。JOT_NOTE_MAX_CHARS（300字）超は先頭から JOT_NOTE_MAX_CHARS 字で切り詰める（エラーにはしない）。
+// 案内文で伝える上限（JOT_NOTE_GUIDE_CHARS）より多めに取ってあるのは、少しはみ出しただけの書き付けを黙って切らないため。
 function normalizeJotText(text) {
   const chars = Array.from(String(text == null ? "" : text).trim());
   return chars.slice(0, JOT_NOTE_MAX_CHARS).join("");
