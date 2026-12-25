@@ -455,7 +455,7 @@ const K = {
 
 // アプリの版（実機でどの版が動いているかの確認用。設定画面の一番下に小さく出す）。
 // index.html を変えたら、その日の日付と通し番号に書き換えること（例：2026-11-23.1 → 同じ日の次の変更は .2）
-const APP_BUILD = "2026-12-24.1";
+const APP_BUILD = "2026-12-25.1";
 
 const WEB_SEARCH_MAX_USES = 3;
 // 通常送信・編集＆再送信の出力上限。思考トークンもこの上限に含まれるので、本文が途中で切れないよう大きめに取る
@@ -470,6 +470,7 @@ const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
 const SHOW_THINKING_PARAM = { type: "adaptive", display: "summarized" };
 const RECENT_KEEP_COUNT = 10; // 「編む」とき、直近として個別注入に残す記録の件数
 const WEAVE_MIN_OLD = 5; // 直近を除いた未編み記録がこの件数に達したら「回想録を編む」を出す
+const WEAVE_HISTORY_MAX = 10; // 「編む前に戻す」ための控えを、1部屋につき何回分持つか（超えたら古いものから捨てる）
 // 綴じ・編みの出力上限。思考が常時ONのモデル（Opus 5.5 等）では思考トークンもこの上限に含まれるため、
 // 本文を書く余地を残せるよう大きめに取る（課金は実際に使った分だけ）
 const BUNDLE_MAX_TOKENS = 4096;
@@ -2381,7 +2382,7 @@ function buildBlock2(room, memories, retrospects, notes, frozenDate) {
    次のときだけ作り直す。それ以外（ツールループの途中・キャッシュが生きている間の通常送信・綴じ）は控えをそのまま送る。
    ・新しいスレッド（控えが無い）
    ・前回のリクエストから部屋の TTL 以上経った（どうせキャッシュは切れている）
-   ・綴じ・編みのあと／記録帳で記録・手控えを編集・追加・削除したとき／部屋設定で手控えのON/OFFを切り替えたとき（invalidateBlock2 で控えを捨てる）
+   ・綴じ・編み・「編む前に戻す」のあと／記録帳で記録・手控えを編集・追加・削除したとき／部屋設定で手控えのON/OFFを切り替えたとき（invalidateBlock2 で控えを捨てる）
    書き付けた手控えは保存・表示は即時、block2 への反映だけが上の時機まで遅れる。 */
 function cacheTtlMs(room) {
   return room.cacheTtl === "1h" ? 60 * 60 * 1000 : 5 * 60 * 1000;
@@ -2411,6 +2412,54 @@ function invalidateBlock2(roomId) {
   const snaps = loadJSON(K.block2Snapshots, {});
   Object.keys(snaps).forEach((id) => { if (snaps[id] && snaps[id].roomId === roomId) delete snaps[id]; });
   saveJSON(K.block2Snapshots, snaps);
+}
+
+/* ----- 回想録の控え（編む前に戻す） -----
+   retrospects[roomId] = { text, updatedAt, history }。history は古い順で、末尾が直近の「編む前」。
+   1件は { text, updatedAt, wovenIds }：編む前の回想録（無かったら text と updatedAt は null）と、その回に新しく編み済みになった記録の id。
+   記録の原文は記録帳に残っているので控えない。history の無い回想録（控えを持つ前に編んだもの）もそのまま有効。モデルには送らない。
+   どちらもデータは書き換えず、適用後の { retrospects, memories } を返す。 */
+function applyWeave(memories, retrospects, roomId, targetIds, text, now) {
+  const prev = retrospects[roomId] || null;
+  const wovenIds = memories.filter((m) => targetIds.has(m.id) && !m.woven).map((m) => m.id);
+  const step = { text: prev ? prev.text : null, updatedAt: prev ? prev.updatedAt : null, wovenIds };
+  const history = [...((prev && prev.history) || []), step].slice(-WEAVE_HISTORY_MAX);
+  return {
+    retrospects: { ...retrospects, [roomId]: { text, updatedAt: now, history } },
+    memories: memories.map((m) => (targetIds.has(m.id) ? { ...m, woven: true } : m)),
+  };
+}
+
+// 回想録が無ければ null
+function undoWeave(memories, retrospects, roomId) {
+  const cur = retrospects[roomId];
+  if (!cur) return null;
+  const history = cur.history || [];
+  const step = history[history.length - 1] || null;
+  const hasPrev = !!step && typeof step.text === "string";
+  const next = { ...retrospects };
+  if (hasPrev) next[roomId] = { text: step.text, updatedAt: step.updatedAt, history: history.slice(0, -1) };
+  else delete next[roomId];
+  // 前の回想録が無いなら、この部屋の編み済みを全部未編みに戻す（どこにも入っていない記録を残さないため）
+  const back = hasPrev ? new Set(step.wovenIds) : null;
+  return {
+    retrospects: next,
+    memories: memories.map((m) => (m.roomId === roomId && m.woven && (!back || back.has(m.id)) ? { ...m, woven: false } : m)),
+  };
+}
+
+// 「編む前に戻す」の確認文。memories・retrospect はその部屋のもの
+function undoWeaveMessage(memories, retrospect, roomId) {
+  const plan = undoWeave(memories, { [roomId]: retrospect }, roomId);
+  const count = memories.filter((m, i) => m.woven && !plan.memories[i].woven).length;
+  const prev = plan.retrospects[roomId];
+  if (prev) {
+    return `回想録を、ひとつ前（${formatDateJP(prev.updatedAt)}更新）のものに戻す。この回に編み込んだ記録 <strong>${count} 件</strong>は未編みに戻り、原文のまま携える。いまの回想録は<strong>消える</strong>。よい？`;
+  }
+  if ((retrospect.history || []).length > 0) {
+    return `回想録をほどいて、編み込んだ記録 <strong>${count} 件</strong>を未編みに戻す。記録は原文のまま携える。いまの回想録は<strong>消える</strong>。よい？`;
+  }
+  return `この回想録には、編む前の控えが無い。戻すと回想録を消して、編み済みの記録 <strong>${count} 件</strong>を全部未編みに戻す。よい？`;
 }
 
 /* ===== データ層 ===== */
@@ -3783,11 +3832,12 @@ function InlineTextEditor({ value, onChange, confirmLabel, onCancel, onConfirm }
 
 function MemoriesScreen({
   room, memories, retrospect, notes, roomSpend, onBack,
-  onDeleteMemory, onDeleteNote, onSaveMemory, onSaveNote, onAddMemory, onAddNote, onWeave,
+  onDeleteMemory, onDeleteNote, onSaveMemory, onSaveNote, onAddMemory, onAddNote, onWeave, onUndoWeave,
 }) {
   const [weaving, setWeaving] = useState(false);
   const [weaveNotice, setWeaveNotice] = useState(null); // 編みの完了メッセージ（usage と金額）
   const [confirmWeave, setConfirmWeave] = useState(false);
+  const [confirmUndo, setConfirmUndo] = useState(false);
   const [error, setError] = useState(null);
   // 編集・追加は同時に1件まで。{ kind: "memory" | "note", id: 既存なら id、新規なら null }
   const [editing, setEditing] = useState(null);
@@ -3814,6 +3864,17 @@ function MemoriesScreen({
       setError(e);
     } finally {
       setWeaving(false);
+    }
+  }
+
+  function handleUndoWeave() {
+    setConfirmUndo(false);
+    setError(null);
+    setWeaveNotice(null);
+    try {
+      onUndoWeave();
+    } catch (e) {
+      setError(e);
     }
   }
 
@@ -3877,11 +3938,12 @@ function MemoriesScreen({
       {!weaving && weaveNotice && <div className="usage-line" style={{ marginTop: 0, marginBottom: 12 }}>{weaveNotice}</div>}
       <ErrorBox error={error} />
 
-      {/* 回想録は「回想録を編む」でのみ更新する。編集・削除・追加のUIは付けない */}
+      {/* 回想録の更新は「編む」と「編む前に戻す」だけ。本文を手で編集するUIは付けない */}
       {retrospect && (
         <div className="memory-row">
-          <div style={{ color: "var(--muted)", fontSize: 13, marginBottom: 6 }}>
-            回想録 ─ 遠い記憶（{formatDateJP(retrospect.updatedAt)}更新）
+          <div style={{ ...sectionHead, marginTop: 0, marginBottom: 6 }}>
+            <span>回想録 ─ 遠い記憶（{formatDateJP(retrospect.updatedAt)}更新）</span>
+            <button style={smallBtn} onClick={() => setConfirmUndo(true)} disabled={busy}>編む前に戻す</button>
           </div>
           <div className="memory-text">{retrospect.text}</div>
         </div>
@@ -3938,7 +4000,9 @@ function MemoriesScreen({
       {confirmDelete && (
         <ConfirmDialog
           title={confirmDelete.kind === "note" ? "手控えを消す" : "記録を消す"}
-          message={`この${confirmDelete.kind === "note" ? "手控え" : "記録"}を消す。『${escapeHtml(excerpt(confirmDelete.item.text, 20))}』。よい？`}
+          message={`この${confirmDelete.kind === "note" ? "手控え" : "記録"}を消す。『${escapeHtml(excerpt(confirmDelete.item.text, 20))}』。` +
+            (confirmDelete.kind === "memory" && confirmDelete.item.woven ? "編み済みの記録の原文なので、消すと、編む前に戻してもこの記録は戻らない。" : "") +
+            "よい？"}
           onCancel={() => setConfirmDelete(null)}
           onConfirm={() => {
             if (confirmDelete.kind === "note") onDeleteNote(confirmDelete.item.id);
@@ -3953,12 +4017,23 @@ function MemoriesScreen({
           title="回想録を編む"
           message={
             `直近10件を除いた古い記録 <strong>${memories.length - RECENT_KEEP_COUNT} 件</strong>を、ひとつづきの回想録に編み直す。` +
-            (retrospect ? "いまの回想録は<strong>上書きされる</strong>。" : "") +
+            (retrospect ? "いまの回想録は新しいものに置き換わる。" : "") +
+            "記録の原文は記録帳に残り、あとから編む前に戻せる。" +
             "よい？"
           }
           confirmLabel="編む"
           onCancel={() => setConfirmWeave(false)}
           onConfirm={handleWeave}
+        />
+      )}
+
+      {confirmUndo && retrospect && (
+        <ConfirmDialog
+          title="編む前に戻す"
+          message={undoWeaveMessage(memories, retrospect, room.id)}
+          confirmLabel="戻す"
+          onCancel={() => setConfirmUndo(false)}
+          onConfirm={handleUndoWeave}
         />
       )}
     </div>
@@ -4471,8 +4546,8 @@ function App() {
   function setBuildings(next) { return persistState(K.buildings, setBuildingsState, "buildings", next); }
   function setRooms(next) { return persistState(K.rooms, setRoomsState, "rooms", next); }
   function setThreads(next, opts) { return persistState(K.threads, setThreadsState, "threads", next, opts); }
-  function setMemories(next) { return persistState(K.memories, setMemoriesState, "memories", next); }
-  function setRetrospects(next) { return persistState(K.retrospects, setRetrospectsState, "retrospects", next); }
+  function setMemories(next, opts) { return persistState(K.memories, setMemoriesState, "memories", next, opts); }
+  function setRetrospects(next, opts) { return persistState(K.retrospects, setRetrospectsState, "retrospects", next, opts); }
   function setNotes(next) { return persistState(K.notes, setNotesState, "notes", next); }
   function setLedgers(next) { return persistState(K.ledgers, setLedgersState, "ledgers", next); }
   function setPriceTable(next) { return persistState(K.prices, setPriceTableState, "priceTable", next); }
@@ -4796,11 +4871,26 @@ function App() {
             });
           }
           const targetIds = new Set(targets.map((m) => m.id));
-          setMemories(memories.map((m) => (targetIds.has(m.id) ? { ...m, woven: true } : m)));
-          setRetrospects({ ...retrospects, [room.id]: { text, updatedAt: nowISO() } });
+          // 応答を待つ間に記録が増減していることがあるので、編み始めた時点ではなくメモリ上の最新（latestRef）に当てる。
+          // 保存は回想録 → 記録の順。回想録を保存できなければ記録も編み済みにしない（どこにも入っていない記録を作らないため）
+          const woven = applyWeave(latestRef.current.memories, latestRef.current.retrospects, room.id, targetIds, text, nowISO());
+          if (!setRetrospects(woven.retrospects, { requireSaved: true })) {
+            throw new ShosaiError("編んだ回想録を保存できなかった。記録も回想録も、編む前のまま変えていない。編んだ本文は下の「詳細を見る」に残してある。", { raw: text });
+          }
+          setMemories(woven.memories);
           invalidateBlock2(room.id); // 編んだ回想録を次の送信から block2 に入れる
           // 完了メッセージ（usage と金額。自動再試行があれば全試行の合計）
           return [spendNoticeText("編みました", json.allRounds, json.retries, room.cacheTtl === "1h" ? "1h" : "5m", priceTable), ...json.fallbackNotices].join("\n");
+        }}
+        onUndoWeave={() => {
+          // API は呼ばない。保存は編むときと逆に、記録 → 回想録の順。記録を保存できなければ回想録も消さない
+          const undone = undoWeave(latestRef.current.memories, latestRef.current.retrospects, room.id);
+          if (!undone) return;
+          if (!setMemories(undone.memories, { requireSaved: true })) {
+            throw new ShosaiError("記録を保存できなかったので、編む前に戻していない。記録も回想録も変えていない。");
+          }
+          setRetrospects(undone.retrospects);
+          invalidateBlock2(room.id); // 戻した記録と回想録を次の送信から block2 に入れる
         }}
       />
     );
@@ -4876,7 +4966,7 @@ function App() {
             });
           }
           const memory = { id: uid(), roomId: room.id, text, createdAt: nowISO() };
-          setMemories([...memories, memory]);
+          setMemories([...latestRef.current.memories, memory]); // 応答を待つ間の記録の増減を消さないよう、最新に足す
           invalidateBlock2(room.id); // 綴じた記録を次の送信から block2 に入れる
           // 完了メッセージ（usage と金額。自動再試行があれば全試行の合計）
           return [spendNoticeText("綴じました", json.allRounds, json.retries, room.cacheTtl === "1h" ? "1h" : "5m", priceTable), ...json.fallbackNotices].join("\n");
