@@ -455,7 +455,7 @@ const K = {
 
 // アプリの版（実機でどの版が動いているかの確認用。設定画面の一番下に小さく出す）。
 // index.html を変えたら、その日の日付と通し番号に書き換えること（例：2026-11-23.1 → 同じ日の次の変更は .2）
-const APP_BUILD = "2026-12-25.1";
+const APP_BUILD = "2026-12-27.1";
 
 const WEB_SEARCH_MAX_USES = 3;
 // 通常送信・編集＆再送信の出力上限。思考トークンもこの上限に含まれるので、本文が途中で切れないよう大きめに取る
@@ -1656,8 +1656,10 @@ const DEFAULT_PRICE_TABLE = [
   { key: "fable-5-2", label: "Fable 5.2 / Mythos 5.2", ids: ["claude-fable-5-2", "claude-mythos-5-2"], rates: { input: 8, write5m: 10, write1h: 16, read: 0.2, output: 40 } },
   { key: "fable-5-1", label: "Fable 5.1 / Mythos 5.1", ids: ["claude-fable-5-1", "claude-mythos-5-1"], rates: { input: 10, write5m: 12.5, write1h: 20, read: 0.25, output: 50 } },
   { key: "fable-5", label: "Fable 5 / Mythos 5", ids: ["claude-fable-5", "claude-mythos-5"], rates: { input: 10, write5m: 12.5, write1h: 20, read: 1, output: 50 } },
+  { key: "opus-5-6", label: "Opus 5.6", ids: ["claude-opus-5-6"], rates: { input: 4, write5m: 5, write1h: 8, read: 0.2, output: 20 } },
   { key: "opus-5-5", label: "Opus 5.5", ids: ["claude-opus-5-5"], rates: { input: 4, write5m: 5, write1h: 8, read: 0.2, output: 20 } },
   { key: "opus-5", label: "Opus 5 / Opus 4.5〜4.8", ids: ["claude-opus-5", "claude-opus-4-5", "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8"], rates: { input: 5, write5m: 6.25, write1h: 10, read: 0.5, output: 25 } },
+  { key: "sonnet-5-6", label: "Sonnet 5.6", ids: ["claude-sonnet-5-6"], rates: { input: 2, write5m: 2.5, write1h: 4, read: 0.1, output: 10 } },
   { key: "sonnet-5-5", label: "Sonnet 5.5", ids: ["claude-sonnet-5-5"], rates: { input: 2, write5m: 2.5, write1h: 4, read: 0.1, output: 10 } },
   { key: "sonnet-5", label: "Sonnet 5", ids: ["claude-sonnet-5"], rates: { input: 2, write5m: 2.5, write1h: 4, read: 0.2, output: 10 } },
   { key: "sonnet-4-5", label: "Sonnet 4.5 / 4.6", ids: ["claude-sonnet-4-5", "claude-sonnet-4-6"], rates: { input: 3, write5m: 3.75, write1h: 6, read: 0.3, output: 15 } },
@@ -2879,7 +2881,7 @@ function RoomFormModal({ room, onCancel, onSave }) {
           <div className="toggle-row">
             <input type="radio" name="effort" id="effort-auto" checked={effort === ""} onChange={() => setEffort("")} />
             <label htmlFor="effort-auto" style={{ margin: 0 }}>
-              おまかせ<span className="field-note-inline">モデルの既定に任せる（Fable は high、Opus 5.5 は medium）</span>
+              おまかせ<span className="field-note-inline">モデルの既定に任せる（Fable は high、Opus 5.5・5.6 は medium）</span>
             </label>
           </div>
           <div className="effort-options">
@@ -4138,7 +4140,7 @@ function PriceTableEditor({ table, unpricedModels, onChange, onReset }) {
         <button style={{ flexShrink: 0 }} disabled={!newId.trim() || !!findPriceRow(newId, table)} onClick={() => addModel(newId)}>追加</button>
       </div>
       <div className="kv-row">
-        <span>組み込みの単価（2026年11月時点）に戻す</span>
+        <span>組み込みの単価（2026年12月時点）に戻す</span>
         <button style={{ flexShrink: 0 }} onClick={() => setConfirmReset(true)}>初期値に戻す</button>
       </div>
       {confirmReset && (
